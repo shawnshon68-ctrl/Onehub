@@ -1,0 +1,43 @@
+name: Build OneHub APK
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Find project
+        run: |
+          for z in *.zip; do [ -f "$z" ] && unzip -q -o "$z" -d _proj; done || true
+          S=$(find . -name settings.gradle.kts -not -path "./.git/*" | head -n 1)
+          [ -n "$S" ] || { echo "settings.gradle.kts not found"; exit 1; }
+          echo "ROOT=$(dirname "$S")" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+      - name: Prepare Android SDK
+        run: |
+          SDK="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDK" --licenses > /dev/null || true
+          "$SDK" "platforms;android-35" "build-tools;34.0.0" > /dev/null || true
+      - name: Build APK
+        run: cd "$ROOT" && gradle assembleDebug --no-daemon --stacktrace
+      - name: Collect APK
+        run: cp "$ROOT/app/build/outputs/apk/debug/app-debug.apk" OneHub.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OneHub-APK
+          path: OneHub.apk
+      - name: Publish release (direct download link)
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "apk-${{ github.run_number }}" OneHub.apk --title "OneHub build ${{ github.run_number }}" --notes "Download OneHub.apk, open it, and tap Install."
